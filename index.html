@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Alerta Sísmica Venezuela</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Inter', -apple-system, sans-serif;
+    background: #08090C;
+    color: #E2E8F0;
+    overflow: hidden;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Header ── */
+  .header {
+    background: #0D0F14;
+    border-bottom: 1px solid #1A1D25;
+    padding: 12px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    z-index: 1000;
+  }
+  .header-left { display: flex; align-items: center; gap: 10px; }
+  .header-left h1 { font-size: 17px; font-weight: 700; letter-spacing: -0.3px; }
+  .live-dot {
+    width: 8px; height: 8px; border-radius: 50%; background: #22C55E;
+    box-shadow: 0 0 8px #22C55E88;
+    animation: pulse-dot 2s infinite;
+  }
+  .live-label { font-size: 11px; color: #4ADE80; font-weight: 600; letter-spacing: .5px; }
+  .header-right { display: flex; gap: 8px; align-items: center; }
+  .hbtn {
+    background: #151820; border: 1px solid #1E2230; color: #94A3B8;
+    padding: 5px 11px; border-radius: 6px; font-size: 11px; font-weight: 600;
+    cursor: pointer; font-family: inherit; transition: all .2s;
+  }
+  .hbtn:hover { background: #1A1F2E; color: #CBD5E1; }
+  .hbtn.active { background: #172554; border-color: #2563EB55; color: #60A5FA; }
+  .hbtn.notif-on { background: #14532D; border-color: #22C55E44; color: #4ADE80; }
+  .hbtn.notif-denied { background: #451A03; border-color: #DC262644; color: #FCA5A5; opacity:.7; cursor:not-allowed; }
+  .update-time { font-size: 10px; color: #475569; }
+
+  /* ── Main layout ── */
+  .main { display: flex; flex: 1; overflow: hidden; }
+
+  /* ── Map ── */
+  .map-wrap { flex: 1; position: relative; }
+  #map { width: 100%; height: 100%; background: #0A0C10; }
+
+  /* Leaflet dark overrides */
+  .leaflet-container { background: #0A0C10 !important; }
+  .leaflet-control-zoom a {
+    background: #151820 !important; color: #94A3B8 !important;
+    border-color: #1E2230 !important;
+  }
+  .leaflet-control-zoom a:hover { background: #1A1F2E !important; color: #E2E8F0 !important; }
+  .leaflet-control-attribution { display: none !important; }
+  .leaflet-popup-content-wrapper {
+    background: #13161D !important; color: #E2E8F0 !important;
+    border-radius: 10px !important; border: 1px solid #1E2230 !important;
+    box-shadow: 0 8px 32px rgba(0,0,0,.6) !important;
+  }
+  .leaflet-popup-tip { background: #13161D !important; }
+  .leaflet-popup-close-button { color: #64748B !important; }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    width: 340px; background: #0D0F14; border-left: 1px solid #1A1D25;
+    display: flex; flex-direction: column; overflow: hidden; flex-shrink: 0;
+  }
+  .sidebar-head {
+    padding: 14px 16px 10px; border-bottom: 1px solid #1A1D25;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .sidebar-head h2 { font-size: 13px; font-weight: 700; color: #94A3B8; letter-spacing: .3px; }
+  .count-badge {
+    background: #172554; color: #60A5FA; font-size: 11px; font-weight: 700;
+    padding: 2px 8px; border-radius: 10px; font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* Filters */
+  .filters {
+    padding: 10px 16px; border-bottom: 1px solid #1A1D25;
+    display: flex; gap: 6px; flex-wrap: wrap;
+  }
+  .pill {
+    padding: 4px 10px; border-radius: 5px; font-size: 11px; font-weight: 600;
+    cursor: pointer; border: none; background: #151820; color: #64748B;
+    font-family: 'JetBrains Mono', monospace; transition: all .15s;
+  }
+  .pill:hover { background: #1A1F2E; color: #94A3B8; }
+  .pill.active { background: #172554; color: #60A5FA; }
+
+  .quake-list { flex: 1; overflow-y: auto; padding: 8px 10px; }
+  .quake-list::-webkit-scrollbar { width: 5px; }
+  .quake-list::-webkit-scrollbar-thumb { background: #1E2230; border-radius: 3px; }
+
+  /* Quake card */
+  .qcard {
+    background: #111318; border: 1px solid #1A1D25; border-radius: 10px;
+    padding: 12px; margin-bottom: 8px; cursor: pointer;
+    transition: all .2s; display: flex; gap: 12px; align-items: flex-start;
+  }
+  .qcard:hover { background: #151820; border-color: #252A36; }
+  .qcard.highlight { border-color: #2563EB55; background: #0F1629; }
+  .qcard.is-new { animation: card-flash .6s ease-out; }
+
+  .mag-circle {
+    width: 44px; height: 44px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 15px;
+    color: #FFF; flex-shrink: 0;
+  }
+  .qcard-body { flex: 1; min-width: 0; }
+  .qcard-place { font-size: 13px; font-weight: 500; color: #CBD5E1; line-height: 1.3; margin-bottom: 4px; }
+  .qcard-meta { font-size: 11px; color: #64748B; display: flex; gap: 10px; flex-wrap: wrap; }
+  .qcard-meta span { white-space: nowrap; }
+  .qcard-tag {
+    display: inline-block; font-size: 9px; font-weight: 700;
+    padding: 1px 6px; border-radius: 3px; letter-spacing: .4px;
+    margin-left: 6px; vertical-align: middle;
+  }
+
+  /* ── Stats strip ── */
+  .stats-strip {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px;
+    background: #1A1D25; border-bottom: 1px solid #1A1D25;
+  }
+  .stat-cell {
+    background: #0D0F14; padding: 10px 12px; text-align: center;
+  }
+  .stat-val {
+    font-size: 20px; font-weight: 800; font-family: 'JetBrains Mono', monospace;
+    color: #E2E8F0;
+  }
+  .stat-label { font-size: 9px; color: #64748B; margin-top: 2px; letter-spacing: .3px; }
+
+  /* ── Loading / Empty ── */
+  .center-msg { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 200px; color: #475569; }
+  .center-msg .icon { font-size: 28px; margin-bottom: 8px; }
+  .center-msg p { font-size: 13px; }
+
+  /* ── NEW badge on map ── */
+  .map-new-badge {
+    position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+    background: #DC2626; color: #FFF; font-size: 12px; font-weight: 700;
+    padding: 6px 16px; border-radius: 20px; z-index: 800;
+    box-shadow: 0 4px 16px rgba(220,38,38,.5);
+    animation: slide-down .4s ease-out;
+    pointer-events: none;
+  }
+
+  /* Responsive: hide sidebar on small screens, show as bottom drawer */
+  @media (max-width: 720px) {
+    .main { flex-direction: column; }
+    .map-wrap { height: 55vh; }
+    .sidebar { width: 100%; height: 45vh; border-left: none; border-top: 1px solid #1A1D25; }
+  }
+
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: .5; transform: scale(.8); }
+  }
+  @keyframes card-flash {
+    0% { background: #1E3A5F; } 100% { background: #111318; }
+  }
+  @keyframes slide-down {
+    from { opacity: 0; transform: translateX(-50%) translateY(-10px); }
+    to { opacity: 1; transform: translateX(-50%) translateY(0); }
+  }
+  @keyframes ring-pulse {
+    0% { transform: scale(.5); opacity: .8; }
+    100% { transform: scale(3); opacity: 0; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<div class="header">
+  <div class="header-left">
+    <span style="font-size:22px">🇻🇪</span>
+    <h1>Alerta Sísmica Venezuela</h1>
+    <div class="live-dot"></div>
+    <span class="live-label">EN VIVO</span>
+  </div>
+  <div class="header-right">
+    <button class="hbtn" id="btnNotif" onclick="requestNotifications()">🔕 Notificaciones</button>
+    <button class="hbtn active" id="btnSound" onclick="toggleSound()">🔔 Sonido</button>
+    <button class="hbtn" id="btnRefresh" onclick="manualRefresh()">↻ Refrescar</button>
+    <span class="update-time" id="updateTime"></span>
+  </div>
+</div>
+
+<!-- Main -->
+<div class="main">
+  <!-- Map -->
+  <div class="map-wrap">
+    <div id="map"></div>
+    <div id="newAlert" class="map-new-badge" style="display:none">⚡ Nuevo sismo detectado</div>
+  </div>
+
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <div class="stats-strip">
+      <div class="stat-cell">
+        <div class="stat-val" id="statTotal">–</div>
+        <div class="stat-label">REGISTROS</div>
+      </div>
+      <div class="stat-cell">
+        <div class="stat-val" id="statMax">–</div>
+        <div class="stat-label">MAG. MÁXIMA</div>
+      </div>
+      <div class="stat-cell">
+        <div class="stat-val" id="statRecent">–</div>
+        <div class="stat-label">ÚLTIMAS 24H</div>
+      </div>
+    </div>
+
+    <div class="sidebar-head">
+      <h2>SISMOS RECIENTES</h2>
+      <span class="count-badge" id="countBadge">0</span>
+    </div>
+
+    <div class="filters" id="filtersBar">
+      <button class="pill active" data-mag="0" onclick="setMinMag(0, this)">Todos</button>
+      <button class="pill" data-mag="3" onclick="setMinMag(3, this)">≥ 3.0</button>
+      <button class="pill" data-mag="4" onclick="setMinMag(4, this)">≥ 4.0</button>
+      <button class="pill" data-mag="5" onclick="setMinMag(5, this)">≥ 5.0</button>
+      <button class="pill" data-mag="6" onclick="setMinMag(6, this)">≥ 6.0</button>
+      <span style="width:8px"></span>
+      <button class="pill active" data-period="168" onclick="setPeriod(168, this)">7d</button>
+      <button class="pill" data-period="720" onclick="setPeriod(720, this)">30d</button>
+      <button class="pill" data-period="24" onclick="setPeriod(24, this)">24h</button>
+    </div>
+
+    <div class="quake-list" id="quakeList">
+      <div class="center-msg"><span class="icon">📡</span><p>Cargando datos…</p></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── Config ──
+const VZ = { lat: 8.0, lng: -66.5, zoom: 6 };
+const BOUNDS = { minlat: 0.5, maxlat: 13.0, minlon: -73.5, maxlon: -59.5 };
+let minMag = 0;
+let period = 168; // hours
+let soundOn = true;
+let quakes = [];
+let seenIds = new Set();
+let markers = {};
+let selectedId = null;
+let map, markerGroup;
+
+// ── Map init ──
+map = L.map('map', {
+  center: [VZ.lat, VZ.lng],
+  zoom: VZ.zoom,
+  zoomControl: true,
+  attributionControl: false,
+});
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  maxZoom: 18,
+  subdomains: 'abcd',
+}).addTo(map);
+
+// Venezuela border rectangle (subtle)
+L.rectangle(
+  [[BOUNDS.minlat, BOUNDS.minlon], [BOUNDS.maxlat, BOUNDS.maxlon]],
+  { color: '#2563EB', weight: 1, opacity: 0.2, fill: false, dashArray: '6,4' }
+).addTo(map);
+
+markerGroup = L.layerGroup().addTo(map);
+
+// ── Colors ──
+function magColor(m) {
+  if (m >= 6.5) return '#DC2626';
+  if (m >= 5.5) return '#EA580C';
+  if (m >= 4.5) return '#D97706';
+  if (m >= 3.0) return '#2563EB';
+  return '#64748B';
+}
+
+function magSize(m) {
+  if (m >= 7.0) return 22;
+  if (m >= 6.0) return 18;
+  if (m >= 5.0) return 14;
+  if (m >= 4.0) return 11;
+  return 8;
+}
+
+function magLabel(m) {
+  if (m >= 7.0) return 'TERREMOTO MAYOR';
+  if (m >= 6.0) return 'TERREMOTO FUERTE';
+  if (m >= 5.0) return 'SISMO MODERADO';
+  if (m >= 4.0) return 'SISMO LEVE';
+  if (m >= 3.0) return 'SISMO MENOR';
+  return 'MICROSISMO';
+}
+
+function timeAgo(ts) {
+  const d = Date.now() - ts;
+  const m = Math.floor(d / 60000);
+  if (m < 1) return 'ahora';
+  if (m < 60) return m + ' min';
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + 'h';
+  return Math.floor(h / 24) + 'd';
+}
+
+function fmtDate(ts) {
+  return new Date(ts).toLocaleString('es-VE', {
+    timeZone: 'America/Caracas', day: '2-digit', month: 'short',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  });
+}
+
+// ── Sound ──
+function playAlert() {
+  if (!soundOn) return;
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [0, .12, .24].forEach(d => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.connect(g); g.connect(ctx.destination);
+      o.frequency.value = 880; o.type = 'sine';
+      g.gain.setValueAtTime(.2, ctx.currentTime + d);
+      g.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + d + .1);
+      o.start(ctx.currentTime + d); o.stop(ctx.currentTime + d + .1);
+    });
+  } catch(e) {}
+}
+
+function toggleSound() {
+  soundOn = !soundOn;
+  const btn = document.getElementById('btnSound');
+  btn.textContent = soundOn ? '🔔 Sonido' : '🔕 Mudo';
+  btn.classList.toggle('active', soundOn);
+}
+
+// ── Filters ──
+function setMinMag(val, el) {
+  minMag = val;
+  document.querySelectorAll('.filters .pill[data-mag]').forEach(p => p.classList.remove('active'));
+  el.classList.add('active');
+  seenIds.clear();
+  fetchQuakes();
+}
+
+function setPeriod(val, el) {
+  period = val;
+  document.querySelectorAll('.filters .pill[data-period]').forEach(p => p.classList.remove('active'));
+  el.classList.add('active');
+  seenIds.clear();
+  fetchQuakes();
+}
+
+// ── Create map marker ──
+function createMarker(q) {
+  const { mag, place, time, url, alert: pagerAlert, tsunami } = q.properties;
+  const [lng, lat, depth] = q.geometry.coordinates;
+  const col = magColor(mag);
+  const sz = magSize(mag);
+
+  const icon = L.divIcon({
+    className: '',
+    iconSize: [sz * 2, sz * 2],
+    iconAnchor: [sz, sz],
+    html: `
+      <div style="position:relative;width:${sz*2}px;height:${sz*2}px;">
+        <div style="
+          position:absolute; inset:0; border-radius:50%;
+          background:${col}; opacity:.18;
+          animation: ring-pulse 3s ease-out infinite;
+        "></div>
+        <div style="
+          position:absolute; top:50%; left:50%;
+          transform:translate(-50%,-50%);
+          width:${sz}px; height:${sz}px; border-radius:50%;
+          background:${col}; border:2px solid ${col}88;
+          box-shadow: 0 0 ${mag>=5?12:6}px ${col}88;
+        "></div>
+      </div>
+    `,
+  });
+
+  const tsunamiTag = tsunami === 1
+    ? `<span style="color:#06B6D4;background:#06B6D422;font-size:10px;font-weight:700;padding:1px 6px;border-radius:3px;margin-left:6px">⚠ TSUNAMI</span>` : '';
+  const pagerTag = pagerAlert
+    ? `<span style="color:${pagerAlert==='red'?'#DC2626':pagerAlert==='orange'?'#EA580C':pagerAlert==='yellow'?'#EAB308':'#22C55E'};font-size:10px;font-weight:700;margin-left:6px">PAGER: ${pagerAlert.toUpperCase()}</span>` : '';
+
+  const popup = `
+    <div style="font-family:'Inter',sans-serif;min-width:200px">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+        <span style="
+          background:${col};color:#fff;font-family:'JetBrains Mono',monospace;
+          font-weight:700;font-size:16px;width:38px;height:38px;border-radius:50%;
+          display:flex;align-items:center;justify-content:center;
+        ">${mag.toFixed(1)}</span>
+        <div>
+          <div style="font-size:10px;color:${col};font-weight:700;letter-spacing:.5px">${magLabel(mag)}${tsunamiTag}${pagerTag}</div>
+          <div style="font-size:13px;font-weight:500;color:#E2E8F0;line-height:1.3;margin-top:2px">${place || 'Venezuela'}</div>
+        </div>
+      </div>
+      <div style="font-size:11px;color:#94A3B8;line-height:1.7">
+        📅 ${fmtDate(time)} (VET)<br>
+        📏 Profundidad: ${depth.toFixed(1)} km<br>
+        📍 ${lat.toFixed(3)}°N, ${Math.abs(lng).toFixed(3)}°W
+      </div>
+      <a href="${url}" target="_blank" rel="noreferrer"
+        style="display:inline-block;margin-top:8px;font-size:11px;color:#3B82F6;text-decoration:none;font-weight:600">
+        Ver detalle en USGS →
+      </a>
+    </div>
+  `;
+
+  const marker = L.marker([lat, lng], { icon })
+    .bindPopup(popup, { maxWidth: 280 })
+    .on('click', () => highlightCard(q.id));
+
+  return marker;
+}
+
+// ── Sidebar list ──
+function renderList(data) {
+  const list = document.getElementById('quakeList');
+  if (!data.length) {
+    list.innerHTML = `<div class="center-msg"><span class="icon">✅</span><p>Sin sismos registrados en este período</p></div>`;
+    return;
+  }
+
+  list.innerHTML = data.map(q => {
+    const { mag, place, time } = q.properties;
+    const [lng, lat, depth] = q.geometry.coordinates;
+    const col = magColor(mag);
+    const isNew = !seenIds.has(q.id) && seenIds.size > 0;
+    return `
+      <div class="qcard ${q.id === selectedId ? 'highlight' : ''} ${isNew ? 'is-new' : ''}"
+           id="card-${q.id}" onclick="focusQuake('${q.id}')">
+        <div class="mag-circle" style="background:${col}">${mag.toFixed(1)}</div>
+        <div class="qcard-body">
+          <div class="qcard-place">
+            ${place || 'Venezuela'}
+          </div>
+          <div class="qcard-meta">
+            <span>⏱ ${timeAgo(time)}</span>
+            <span>${fmtDate(time)}</span>
+            <span>↓ ${depth.toFixed(0)} km</span>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function highlightCard(id) {
+  selectedId = id;
+  document.querySelectorAll('.qcard').forEach(c => c.classList.remove('highlight'));
+  const card = document.getElementById('card-' + id);
+  if (card) {
+    card.classList.add('highlight');
+    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+function focusQuake(id) {
+  selectedId = id;
+  const q = quakes.find(x => x.id === id);
+  if (!q) return;
+  const [lng, lat] = q.geometry.coordinates;
+  map.flyTo([lat, lng], 9, { duration: 0.8 });
+  if (markers[id]) markers[id].openPopup();
+  highlightCard(id);
+}
+
+// ── Stats ──
+function updateStats(data) {
+  const last24 = data.filter(q => Date.now() - q.properties.time < 86400000);
+  const maxM = data.length ? Math.max(...data.map(q => q.properties.mag)) : 0;
+  document.getElementById('statTotal').textContent = data.length;
+  document.getElementById('statMax').textContent = maxM.toFixed(1);
+  document.getElementById('statRecent').textContent = last24.length;
+  document.getElementById('countBadge').textContent = data.length;
+}
+
+// ── Feeds CDN (muito mais rápido, cacheado globalmente) ──
+const FEED_MAP = {
+  24:  'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson',
+  168: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_week.geojson',
+  720: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson',
+};
+
+function isInVenezuela(f) {
+  const [lng, lat] = f.geometry.coordinates;
+  return lat >= BOUNDS.minlat && lat <= BOUNDS.maxlat
+      && lng >= BOUNDS.minlon && lng <= BOUNDS.maxlon;
+}
+
+// ── Fetch ──
+async function fetchQuakes() {
+  try {
+    const feedUrl = FEED_MAP[period] || FEED_MAP[168];
+    const res = await fetch(feedUrl);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+
+    // Filtrar: só Venezuela + magnitude mínima
+    const features = (data.features || []).filter(f =>
+      isInVenezuela(f) && f.properties.mag >= minMag
+    );
+
+    // Detect new quakes
+    let hasNew = false;
+    if (seenIds.size > 0) {
+      features.forEach(f => {
+        if (!seenIds.has(f.id)) hasNew = true;
+      });
+    }
+
+    if (hasNew) {
+      playAlert();
+      notifyNewQuakes(features);
+      const badge = document.getElementById('newAlert');
+      badge.style.display = 'block';
+      setTimeout(() => badge.style.display = 'none', 4000);
+    }
+
+    // Update markers
+    markerGroup.clearLayers();
+    markers = {};
+    features.forEach(f => {
+      const m = createMarker(f);
+      m.addTo(markerGroup);
+      markers[f.id] = m;
+    });
+
+    quakes = features;
+    renderList(features);
+    updateStats(features);
+
+    seenIds = new Set(features.map(f => f.id));
+
+    document.getElementById('updateTime').textContent =
+      'Actualizado: ' + new Date().toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' });
+
+  } catch (err) {
+    document.getElementById('quakeList').innerHTML = `
+      <div class="center-msg">
+        <span class="icon">⚠️</span>
+        <p style="color:#FCA5A5">Error: ${err.message}</p>
+        <p style="font-size:11px;color:#64748B;margin-top:4px">Reintentando en 60s…</p>
+      </div>
+    `;
+  }
+}
+
+function manualRefresh() {
+  seenIds.clear();
+  fetchQuakes();
+}
+
+// ── Notifications ──
+let notifEnabled = false;
+let swRegistration = null;
+
+async function registerSW() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    swRegistration = await navigator.serviceWorker.register('sw.js');
+    console.log('SW registrado');
+    // Verificar permissão existente
+    if (Notification.permission === 'granted') {
+      notifEnabled = true;
+      updateNotifBtn();
+    }
+  } catch (e) {
+    console.warn('SW falhou:', e);
+  }
+}
+
+async function requestNotifications() {
+  if (!('Notification' in window)) {
+    alert('Este navegador no soporta notificaciones.');
+    return;
+  }
+  if (Notification.permission === 'denied') {
+    alert('Las notificaciones están bloqueadas. Actívalas en la configuración del navegador.');
+    return;
+  }
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm === 'granted') {
+      notifEnabled = true;
+      updateNotifBtn();
+      // Notificação de teste
+      showNotification('✅ Notificaciones activadas', 'Recibirás alertas de sismos en Venezuela', null);
+      // Forçar SW a checar
+      if (swRegistration?.active) {
+        swRegistration.active.postMessage({ type: 'FORCE_CHECK' });
+      }
+    } else {
+      notifEnabled = false;
+      updateNotifBtn();
+    }
+  } catch (e) {
+    console.warn('Permissão falhou:', e);
+  }
+}
+
+function updateNotifBtn() {
+  const btn = document.getElementById('btnNotif');
+  if (Notification.permission === 'denied') {
+    btn.textContent = '🚫 Bloqueado';
+    btn.className = 'hbtn notif-denied';
+  } else if (notifEnabled) {
+    btn.textContent = '🔔 Notificaciones ON';
+    btn.className = 'hbtn notif-on';
+  } else {
+    btn.textContent = '🔕 Notificaciones';
+    btn.className = 'hbtn';
+  }
+}
+
+function severity(mag) {
+  if (mag >= 7.0) return 'MAYOR';
+  if (mag >= 6.0) return 'FUERTE';
+  if (mag >= 5.0) return 'MODERADO';
+  if (mag >= 4.0) return 'LEVE';
+  return 'MENOR';
+}
+
+function showNotification(title, body, url) {
+  if (!notifEnabled || Notification.permission !== 'granted') return;
+  try {
+    if (swRegistration) {
+      swRegistration.showNotification(title, {
+        body: body,
+        icon: 'data:image/svg+xml,' + encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="30" fill="%23DC2626"/><text x="32" y="40" text-anchor="middle" fill="white" font-family="sans-serif" font-weight="bold" font-size="20">VE</text></svg>'
+        ),
+        vibrate: [200, 100, 200, 100, 200],
+        tag: 'sismo-' + Date.now(),
+        renotify: true,
+        data: { url: url },
+      });
+    } else {
+      new Notification(title, { body: body });
+    }
+  } catch (e) {}
+}
+
+// ── Notificar novos sismos do main thread também ──
+function notifyNewQuakes(features) {
+  if (!notifEnabled) return;
+  for (const q of features) {
+    if (seenIds.has(q.id)) continue;
+    const mag = q.properties.mag;
+    if (mag < 3.0) continue;
+    const place = q.properties.place || 'Venezuela';
+    const sev = severity(mag);
+    showNotification(
+      `⚠ Alerta (${sev}) temblor de ${mag.toFixed(1)} escala Richter`,
+      `📍 ${place}`,
+      q.properties.url
+    );
+  }
+}
+
+// ── Init ──
+registerSW();
+if ('Notification' in window && Notification.permission === 'granted') {
+  notifEnabled = true;
+}
+updateNotifBtn();
+fetchQuakes();
+setInterval(fetchQuakes, 60000);
+</script>
+</body>
+</html>
